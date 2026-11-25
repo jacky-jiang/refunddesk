@@ -43,7 +43,7 @@ def test_adopt_preserves_data_and_repeats(isolated_schema):
     command.upgrade(Config('alembic.ini'), 'head')
     with engine.connect() as conn:
         assert conn.scalar(text('SELECT name FROM tenants')) == 'Preserve me'
-        assert conn.scalar(text('SELECT version_num FROM alembic_version')) == '0004'
+        assert conn.scalar(text('SELECT version_num FROM alembic_version')) == '0005'
 
 
 def test_adopt_rejects_constraint_drift(isolated_schema):
@@ -103,3 +103,31 @@ def test_adopt_preserves_complete_demo_batch(isolated_schema):
     with pytest.raises(DBAPIError), engine.begin() as conn:
         conn.exec_driver_sql(sql, execution_options={"no_parameters": True})
     assert snapshot() == before
+
+
+def test_i3_upgrade_preserves_sessions_and_enforces_token_constraints(isolated_schema):
+    from sqlalchemy.exc import IntegrityError
+
+    engine, _schema = isolated_schema
+    command.upgrade(Config('alembic.ini'), '0004')
+    with engine.begin() as conn:
+        conn.execute(text("INSERT INTO tenants VALUES ('a','A')"))
+        conn.execute(text("INSERT INTO users(id,display_name) VALUES ('u','U')"))
+        conn.execute(text("""INSERT INTO auth_sessions VALUES
+            ('session','u','a','csrf',now()+interval '1 hour',now())"""))
+    command.upgrade(Config('alembic.ini'), 'head')
+    command.upgrade(Config('alembic.ini'), 'head')
+    with engine.connect() as conn:
+        assert conn.scalar(text('SELECT count(*) FROM auth_sessions')) == 1
+        indexes = conn.execute(text("SELECT indexname FROM pg_indexes WHERE schemaname=current_schema() AND tablename='mcp_access_tokens'")).scalars().all()
+        assert {'mcp_tokens_session', 'mcp_tokens_expiry'} <= set(indexes)
+    insert = text("""INSERT INTO mcp_access_tokens VALUES
+        (:hash,'session','u','a',:audience,CAST(:scopes AS text[]),now(),now()+interval '5 minutes',NULL)""")
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        conn.execute(insert, {'hash': 'wrong', 'audience': 'payment', 'scopes': '{refund:read}'})
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        conn.execute(insert, {'hash': 'bad-scope', 'audience': 'refunddesk-mcp', 'scopes': '{refund:approve}'})
+    with engine.begin() as conn:
+        conn.execute(insert, {'hash': 'valid', 'audience': 'refunddesk-mcp', 'scopes': '{refund:read}'})
+        conn.execute(text("DELETE FROM auth_sessions WHERE token_hash='session'"))
+        assert conn.scalar(text('SELECT count(*) FROM mcp_access_tokens')) == 0

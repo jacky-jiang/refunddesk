@@ -13,6 +13,7 @@ from refunddesk.application.types import (
     Identity,
     Job,
     ManualKey,
+    McpToken,
     NewConfirmation,
     NewRefund,
     Order,
@@ -33,6 +34,8 @@ class Passwords(Protocol):
 
 
 class Repository(Protocol):
+    async def mcp_token(self, token_hash: str) -> McpToken | None: ...
+    async def save_mcp_token(self, values: McpToken) -> None: ...
     async def identity(self, user: str, tenant: str) -> Identity | None: ...
     async def credentials(self, user: str) -> str | None: ...
     async def session(self, token_hash: str) -> Session | None: ...

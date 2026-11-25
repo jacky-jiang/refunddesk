@@ -113,3 +113,10 @@ def payment_database_options() -> tuple[str, dict[str, str | int]]:
         elif mode not in {'disable', 'require'}:
             raise ValueError('Choose verify-full, require, or disable for PAYMENT_DB_SSLMODE')
     return url, options
+
+
+def mcp_token_ttl() -> int:
+    value = int(os.getenv('MCP_TOKEN_TTL_SECONDS', '300'))
+    if not 1 <= value <= 300:
+        raise ValueError('MCP_TOKEN_TTL_SECONDS must be between 1 and 300')
+    return value

@@ -19,6 +19,7 @@ from refunddesk.application.types import (
     Identity,
     Job,
     ManualKey,
+    McpToken,
     NewConfirmation,
     NewRefund,
     Order,
@@ -33,6 +34,7 @@ T = TypeVar('T')
 
 IDENTITY_ADAPTER = TypeAdapter(Identity)
 SESSION_ADAPTER = TypeAdapter(Session)
+MCP_TOKEN_ADAPTER = TypeAdapter(McpToken)
 ORDER_ADAPTER = TypeAdapter(Order)
 POLICY_ADAPTER = TypeAdapter(Policy)
 REFUND_ADAPTER = TypeAdapter(Refund)
@@ -72,6 +74,17 @@ class SqlRepository:
             FROM users u JOIN memberships m ON m.user_id=u.id
             WHERE u.id=:user AND m.tenant_id=:tenant AND u.enabled
             GROUP BY u.id, u.display_name''', {'user': user, 'tenant': tenant})
+
+    async def mcp_token(self, token_hash: str) -> McpToken | None:
+        return await self.one_typed(MCP_TOKEN_ADAPTER,
+            'SELECT * FROM mcp_access_tokens WHERE token_hash=:hash', {'hash': token_hash})
+
+    async def save_mcp_token(self, values: McpToken) -> None:
+        await self.execute('''INSERT INTO mcp_access_tokens
+            (token_hash,session_token_hash,user_id,tenant_id,audience,scopes,
+             created_at,expires_at,revoked_at)
+            VALUES (:token_hash,:session_token_hash,:user_id,:tenant_id,:audience,:scopes,
+                    :created_at,:expires_at,:revoked_at)''', values)
 
     async def credentials(self, user: str) -> str | None:
         row = await self.one('''SELECT c.password_hash FROM user_credentials c JOIN users u ON u.id=c.user_id

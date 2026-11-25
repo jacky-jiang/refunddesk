@@ -1,6 +1,8 @@
 # RefundDesk
 
-当前 I2 在 I1 的申请、审批和审计基础上增加持久任务、模拟支付与恢复。业务数据库最新版本为 `0004`，支付服务使用独立数据库。MCP 业务工具和前端仍属于后续迭代。
+当前 I3 在 I1/I2 业务闭环上增加内部 MCP 授权、五个业务工具、政策资源及 Python Client。业务数据库最新版本为 `0005`，支付服务使用独立数据库；Agent 与前端仍属于 I4。
+
+I3 契约和演示见 [docs/i3-api.md](docs/i3-api.md)，验证记录见 [docs/i3-validation.md](docs/i3-validation.md)。
 
 ## 1. 安装与环境配置（macOS / Linux）
 
@@ -56,7 +58,7 @@ uv run --locked alembic upgrade head
 
 该命令需要创建核验 schema、表以及写入版本表的权限。核验 schema 在成功时删除、失败时随事务回滚。锁等待超时为 5 秒，单语句超时为 60 秒，同 schema 的接管操作串行执行。它接受无版本、`0001` 或 `0002`，可重复执行，但不会核验演示数据的业务内容。
 
-`adopt_schema` 仅登记 `0002` 基线，之后 `alembic upgrade head` 追加身份表及执行字段到 `0004 (head)`。已经升级到 `0003` 的库不再执行接管命令。**不要重新执行已有批次的演示数据脚本。**
+`adopt_schema` 仅登记 `0002` 基线，之后 `alembic upgrade head` 追加身份表及执行字段到 `0005 (head)`。已经升级到 `0003` 的库不再执行接管命令。**不要重新执行已有批次的演示数据脚本。**
 
 ### B. 新库，尚未建立业务表
 
@@ -107,9 +109,9 @@ curl -i http://127.0.0.1:8002/health/live
 curl -i -X OPTIONS http://127.0.0.1:8001/mcp
 ```
 
-API `live` 只检查进程；`ready` 查询目标 schema 的 `alembic_version`，要求版本为 `0004`。成功返回 200 和 `{"status":"ready"}`；数据库不可达、权限不足、缺失版本表或版本不匹配时返回 503 / `DATABASE_NOT_READY`。这不是对全部表结构的再次核验。API 响应包含 `X-Request-ID`，可关联 JSON 请求日志。
+API `live` 只检查进程；`ready` 查询目标 schema 的 `alembic_version`，要求版本为 `0005`。成功返回 200 和 `{"status":"ready"}`；数据库不可达、权限不足、缺失版本表或版本不匹配时返回 503 / `DATABASE_NOT_READY`。这不是对全部表结构的再次核验。API 响应包含 `X-Request-ID`，可关联 JSON 请求日志。
 
-模拟支付应返回包含 `mock-payment` 的健康响应。MCP OPTIONS 返回 200、204 或 405 均符合当前路由烟测预期，仅表示端点路由存在，不证明业务工具或授权已实现。
+模拟支付应返回包含 `mock-payment` 的健康响应。MCP `/health/live` 和 `/health/ready` 分别验证存活与数据库就绪；匿名访问 `/mcp` 应返回401。真实协议、工具和权限由 `tests/i3` 验证。
 
 ## 4. 演示数据的两种来源
 
@@ -175,7 +177,7 @@ Compose 的 migrate 服务在 API 和 Worker 启动前升级数据库，默认 s
 | `tests/`、`scripts/` | 配置、服务、迁移、数据保留测试及烟测 |
 | `.github/workflows/ci.yml` | 一次性 PostgreSQL 17、静态检查、测试和 seed 验证 |
 
-后续数据库结构变化应新增迁移，不要直接修改已发布的 `0001`、`0002`、`0003` 或作为 0002 基准的 `schema.sql`。
+后续数据库结构变化应新增迁移，不要直接修改已发布的 `0001` 至 `0004` 或作为 0002 基准的 `schema.sql`。
 
 
 ## 8. 多 AI 编码工具规则
@@ -202,7 +204,7 @@ python scripts/check_architecture.py
 
 ## 9. I1 登录与 HTTP 演示
 
-先 `alembic upgrade head` 到 0004，再为已有用户单独设置密码（交互输入，至少 12 字符，
+先 `alembic upgrade head` 到 0005，再为已有用户单独设置密码（交互输入，至少 12 字符，
 不通过命令行参数传入密码）。密码更新会注销该用户全部会话：
 
 ```bash
@@ -250,3 +252,28 @@ uv run --locked python -m refunddesk.entrypoints.worker
 开发或测试环境可设置支付进程 `PAYMENT_FAULT_MODE=drop_response`：退款记录提交后返回 503，Worker 会保留原支付键并重新查询。此故障配置不应在生产使用。支付库的初始化脚本与业务迁移独立。升级前停止支付服务及 Worker 并备份支付库；初始化发现旧的 `public.payment_refunds` 且目标表不存在时，会在同一事务中将其移动到目标 schema，保留支付键和记录。如果两张表同时存在，初始化会拒绝继续，需先核对数据并人工处理，不能直接创建一张空表替代旧记录。Compose 另设支付数据库；启动前还需设置 `RD_LOCAL_PAYMENT_PASSWORD` 和 `RD_LOCAL_PAYMENT_TOKEN`。
 
 运行包含真实支付 HTTP 故障测试的测试套件时，`PAYMENT_TEST_DATABASE_URL` 必须指向可丢弃的独立测试数据库；不设置时相关测试会跳过。
+
+
+## I3 内部 MCP 接入
+
+先按既有数据库核验流程备份并确认目标，再执行 `uv run --locked alembic upgrade head`。
+0005新增MCP令牌表，不重新导入演示数据。MCP进程只需业务数据库配置，不需要支付凭证。
+
+```bash
+uv sync --locked
+uv run --locked uvicorn refunddesk.entrypoints.api:app --host 0.0.0.0 --port 8000
+# 另一个终端
+uv run --locked uvicorn refunddesk.entrypoints.mcp:app --host 0.0.0.0 --port 8001
+# 另一个终端，交互登录、查询、人工确认后创建或取消
+uv run --locked python -m refunddesk.entrypoints.mcp_client
+```
+
+Client使用锁定SDK所需的httpx2 2.16.0；普通HTTP仍使用httpx。全部命令使用项目uv环境，
+不要用系统Python中的其他MCP版本。默认只允许回环HTTP地址；远程Client地址使用HTTPS。
+生产Host/Origin白名单设置为真实域名，不使用任意来源CORS。
+
+退出浏览器会话会撤销对应MCP令牌。遇到写请求超时或断流，查询权威状态或使用原幂等键、
+原参数恢复；不能换新键重新申请，也不能把请求取消当成业务撤销。
+
+数据库0005与严格要求0004的旧应用不兼容。应用回退应使用已兼容0005检查的构建，保留令牌表；
+结构恢复须在已确认备份和恢复方案下进行，不执行自动drop降级。

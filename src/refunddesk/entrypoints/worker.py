@@ -3,9 +3,11 @@ import asyncio
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from refunddesk.application.execution import ExecutionService
 from refunddesk.db import check_schema, open_engine
 from refunddesk.events import event
-from refunddesk.workers.execution import Executor
+from refunddesk.infrastructure.execution import SqlExecution
+from refunddesk.workers.execution import run as run_worker
 
 
 async def run(check: bool, once: bool = False) -> None:
@@ -15,20 +17,8 @@ async def run(check: bool, once: bool = False) -> None:
         event('worker.ready')
         if check:
             return
-        executor = Executor(engine)
-        while True:
-            try:
-                worked = await executor.once()
-            except (SQLAlchemyError, OSError):
-                event('worker.database_unavailable')
-                if once:
-                    raise
-                await asyncio.sleep(5)
-                continue
-            if once:
-                return
-            if not worked:
-                await asyncio.sleep(1)
+        await run_worker(ExecutionService(SqlExecution(engine)), once,
+            (SQLAlchemyError, OSError), lambda: event('worker.database_unavailable'))
     finally:
         await engine.dispose()
 

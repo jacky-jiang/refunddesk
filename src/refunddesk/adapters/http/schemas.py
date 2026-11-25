@@ -112,3 +112,10 @@ class AuditPage(BaseModel):
     items: list[AuditOut]
     limit: int
     offset: int
+
+
+class McpTokenOut(BaseModel):
+    access_token: str
+    token_type: str
+    expires_at: datetime
+    scope: str

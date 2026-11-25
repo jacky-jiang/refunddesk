@@ -9,11 +9,13 @@ from fastapi.responses import JSONResponse, Response
 from sqlalchemy.exc import SQLAlchemyError
 
 from refunddesk.adapters.http.api import error_status, router
+from refunddesk.application.mcp_access import McpAccessService
 from refunddesk.application.services import BusinessError, IdentityService, RefundService
 from refunddesk.db import check_schema, open_engine
 from refunddesk.events import event, request_id
 from refunddesk.infrastructure.identity import ScryptPasswords, SystemClock
 from refunddesk.infrastructure.storage import SqlUnitOfWork
+from refunddesk.settings import mcp_token_ttl
 
 
 class ServiceUnavailable(Exception):
@@ -27,6 +29,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     clock = getattr(app.state, 'clock', SystemClock())
     factory = lambda: SqlUnitOfWork(engine)
     app.state.refunds = RefundService(factory, clock)
+    app.state.mcp_access = McpAccessService(factory, clock, mcp_token_ttl())
     app.state.identities = IdentityService(factory, clock, ScryptPasswords())
     app.state.cookie_secure = os.getenv('APP_ENV') not in {'development', 'test'}
     app.state.public_origin = os.getenv('PUBLIC_ORIGIN', '').rstrip('/')
