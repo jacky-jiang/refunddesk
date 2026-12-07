@@ -29,8 +29,8 @@ class ConfirmedOperation:
 
 
 class RefundClient:
-    def __init__(self, session: ClientSession, timeout: float) -> None:
-        self.session, self.timeout = session, timeout
+    def __init__(self, session: ClientSession, timeout: float, run_id: str | None = None) -> None:
+        self.session, self.timeout, self.run_id = session, timeout, run_id
 
     async def list_tools(self) -> types.ListToolsResult:
         return await self.session.list_tools()
@@ -45,6 +45,11 @@ class RefundClient:
         uri = ('refund-policy://current' if version is None
                else 'refund-policy://versions/' + quote(version, safe=''))
         return await self.session.read_resource(uri)
+
+    async def call_read_once(self, name: str, arguments: dict[str, object]) -> types.CallToolResult:
+        if name not in READ_TOOLS:
+            raise ClientFailure('TOOL_NOT_ALLOWED')
+        return await self._call(name, arguments)
 
     async def call_read_tool(self, name: str, arguments: dict[str, object]) -> types.CallToolResult:
         if name not in READ_TOOLS:
@@ -75,6 +80,8 @@ class RefundClient:
         if operation is not None:
             meta = cast(types.RequestParamsMeta, {'refunddesk/operation': {'confirmation_id': operation.confirmation_id,
                                              'idempotency_key': operation.idempotency_key}})
+        if self.run_id:
+            meta = cast(types.RequestParamsMeta, {**(meta or {}), 'refunddesk/run_id': self.run_id})
         try:
             async with asyncio.timeout(self.timeout):
                 result = await self.session.call_tool(name, arguments,
@@ -90,7 +97,7 @@ class RefundClient:
 
 @asynccontextmanager
 async def connect(url: str, token: str, *, connect_timeout: float = 3,
-                  call_timeout: float = 10) -> AsyncIterator[RefundClient]:
+                  call_timeout: float = 10, run_id: str | None = None) -> AsyncIterator[RefundClient]:
     parsed = urlsplit(url)
     if (parsed.username or parsed.password or parsed.query or parsed.fragment
             or parsed.scheme not in {'http', 'https'} or not parsed.hostname
@@ -106,7 +113,7 @@ async def connect(url: str, token: str, *, connect_timeout: float = 3,
                 ClientSession(reader, writer, read_timeout_seconds=call_timeout) as session,
             ):
                 await session.initialize()
-                yield RefundClient(session, call_timeout)
+                yield RefundClient(session, call_timeout, run_id)
         except* MCPError as group:
             raise classify_error(first_mcp_error(group)) from None
         except* ClientFailure as group:

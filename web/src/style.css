@@ -1,0 +1,165 @@
+:root {
+  font-family: "Source Sans 3", "PingFang SC", system-ui, sans-serif;
+  color: #193530;
+  background: #f3f5f0;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem 4vw;
+  background: #163f38;
+  color: #fff;
+}
+header b {
+  font-size: 1.45rem;
+  letter-spacing: -0.05em;
+  margin-right: auto;
+}
+header span {
+  font-size: 0.86rem;
+}
+.layout {
+  display: grid;
+  grid-template-columns: 13rem minmax(0, 52rem);
+  gap: 3vw;
+  max-width: 80rem;
+  margin: auto;
+}
+nav {
+  padding: 2.3rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+button {
+  background: #185b4d;
+  color: white;
+  border: 0;
+  border-radius: 6px;
+  padding: 0.6rem 1rem;
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+button:focus-visible,
+input:focus,
+textarea:focus {
+  outline: 3px solid #dbb34b;
+}
+nav button {
+  background: transparent;
+  color: #25483d;
+  text-align: left;
+}
+nav button[aria-current] {
+  background: #d9e7dd;
+  font-weight: bold;
+}
+main {
+  padding: 1.4rem 1rem 4rem;
+  min-width: 0;
+}
+.login {
+  max-width: 29rem;
+  margin: 6vh auto;
+}
+h1 {
+  font-size: 2rem;
+  letter-spacing: -0.04em;
+}
+h2,
+h3 {
+  margin: 0.15rem 0 0.85rem;
+}
+form,
+article {
+  background: #fff;
+  border: 1px solid #cfdbd3;
+  border-radius: 10px;
+  padding: 1.15rem;
+  margin: 1rem 0;
+}
+article form {
+  margin-bottom: 0;
+}
+small,
+dt {
+  color: #47665a;
+}
+label {
+  display: block;
+  font-size: 0.9rem;
+  margin-bottom: 0.85rem;
+}
+input,
+textarea,
+select {
+  width: 100%;
+  padding: 0.65rem;
+  margin-top: 0.3rem;
+  border: 1px solid #aebfb5;
+  border-radius: 5px;
+  background: #fbfcf9;
+}
+textarea {
+  min-height: 5rem;
+  resize: vertical;
+}
+dl {
+  margin: 0.45rem 0;
+}
+dl > div {
+  display: grid;
+  grid-template-columns: minmax(5rem, 24%) 1fr;
+  gap: 0.6rem;
+  padding: 0.34rem 0;
+  border-bottom: 1px solid #edf1ed;
+}
+dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.4rem 0.8rem;
+}
+.pager {
+  display: flex;
+  gap: 0.5rem;
+}
+aside {
+  padding: 0.8rem 4vw;
+  background: #fff1cf;
+}
+@media (max-width: 700px) {
+  .layout {
+    display: block;
+  }
+  nav {
+    padding: 0.8rem;
+    flex-direction: row;
+    overflow: auto;
+  }
+  nav button {
+    white-space: nowrap;
+  }
+  main {
+    padding-top: 0;
+  }
+}

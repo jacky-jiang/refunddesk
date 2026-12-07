@@ -69,6 +69,28 @@ class SqlRepository:
                          values: Mapping[str, object]) -> list[T]:
         return [adapter.validate_python(row, strict=True) for row in await self.many(sql, values)]
 
+    async def new_run(self, tenant: str, user: str, run: str, trace: str, now: datetime) -> None:
+        await self.execute("""INSERT INTO agent_runs(tenant_id,id,user_id,trace_id,started_at,state)
+            VALUES (:t,:id,:u,:trace,:now,'running')""",
+            {'t': tenant, 'id': run, 'u': user, 'trace': trace, 'now': now})
+
+    async def run_info(self, tenant: str, user: str, run: str, lock: bool) -> dict[str, object] | None:
+        return await self.one("""SELECT id, state, started_at FROM agent_runs
+            WHERE tenant_id=:t AND user_id=:u AND id=:id""" + (' FOR UPDATE' if lock else ''),
+            {'t': tenant, 'u': user, 'id': run})
+
+    async def steps(self, tenant: str, run: str, after: int) -> list[dict[str, object]]:
+        return await self.many("""SELECT seq,tool AS kind,result_summary AS data FROM agent_steps
+            WHERE tenant_id=:t AND run_id=:id AND seq>:after ORDER BY seq LIMIT 100""",
+            {'t': tenant, 'id': run, 'after': after})
+
+    async def step(self, tenant: str, run: str, kind: str, data: dict[str, object], state: str) -> None:
+        params = {'t': tenant, 'id': run, 'kind': kind, 'data': json.dumps(data), 'state': state}
+        await self.execute("""INSERT INTO agent_steps(tenant_id,run_id,seq,tool,result_summary)
+            SELECT :t,:id,coalesce(max(seq),0)+1,:kind,CAST(:data AS jsonb)
+            FROM agent_steps WHERE tenant_id=:t AND run_id=:id""", params)
+        await self.execute('UPDATE agent_runs SET state=:state WHERE tenant_id=:t AND id=:id', params)
+
     async def identity(self, user: str, tenant: str) -> Identity | None:
         return await self.one_typed(IDENTITY_ADAPTER, '''SELECT u.id, u.display_name, array_agg(m.role ORDER BY m.role) roles
             FROM users u JOIN memberships m ON m.user_id=u.id

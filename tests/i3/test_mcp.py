@@ -487,3 +487,88 @@ def test_client_read_retry_is_bounded_and_does_not_retry_business_denial(environ
             result = await mcp.call_read_tool('get_order', {'order_no': 'MISSING'})
             assert result.structured_content['code'] == 'NOT_FOUND'
     asyncio.run(scenario())
+
+
+def test_workbench_confirm_reconnect_approve_audit(environment, endpoint, monkeypatch):
+    client, engine, _ = environment
+    monkeypatch.setenv('MODEL_PROVIDER', 'demo')
+    monkeypatch.setenv('MCP_BASE_URL', endpoint[0])
+    headers = login(client)
+    base = '/api/agent/runs'
+    response = client.post(base, headers=headers, json={'message': '查看订单 ORDER-1 是否能退款，原因是重复购买。'})
+    assert response.status_code == 202
+    path = base + '/' + response.json()['id']
+    events = client.get(path).json()
+    assert events['state'] == 'confirmation'
+    proposal = events['events'][-1]
+    assert proposal['data']['amount_minor'] == 12000
+    assert client.get(path, params={'after': proposal['seq']-1}).json()['events'] == [proposal]
+    assert scalar(engine, 'SELECT count(*) FROM refund_requests') == 0
+    assert client.post(path+'/confirm', headers=headers, json={'approved': True}).status_code == 422
+    assert client.post(path+'/confirm').status_code == 403
+    result = client.post(path+'/confirm', headers=headers).json()
+    assert result['state'] == 'pending', result
+    assert client.post(path+'/confirm', headers=headers).json() == result
+    assert all(s['kind'] != 'credential' for s in client.get(path).json()['events'])
+    assert scalar(engine, 'SELECT count(*) FROM refund_requests') == 1
+    login(client, 'b-support', 'b')
+    assert client.get(path).status_code == 404
+    supervisor = login(client, 'a-supervisor')
+    assert client.get(path).status_code == 403
+    rid = result['request_id']
+    assert client.get('/api/approvals').json()['items'][0]['id'] == rid
+    decision = {'decision': 'approve', 'note': '同意'}
+    assert client.post('/api/approvals/'+rid+'/decision', headers=supervisor, json=decision).json()['state'] == 'approved'
+    assert client.post('/api/approvals/'+rid+'/decision', headers=supervisor, json=decision).status_code == 409
+    login(client, 'a-auditor')
+    assert client.get('/api/refunds/'+rid).json()['request']['state'] == 'approved'
+    assert client.get('/api/audit-events', params={'request_id':rid}).json()['items']
+
+
+def test_workbench_clarify_and_cancel(environment, endpoint, monkeypatch):
+    client, _, _ = environment
+    monkeypatch.setenv('MCP_BASE_URL', endpoint[0])
+    monkeypatch.setenv('MODEL_PROVIDER', 'demo')
+    headers = login(client)
+    base = '/api/agent/runs'
+
+    def start(message, **extra):
+        response = client.post(base, headers=headers, json={'message':message, **extra})
+        assert response.status_code == 202, response.text
+        return response.json()['id']
+
+    first = start('申请订单 ORDER-2 退款')
+    assert client.get(base+'/'+first).json()['state'] == 'clarification'
+    second = start('重复购买', parent_run_id=first)
+    result = client.post(base+'/'+second+'/confirm', headers=headers).json()
+    assert result['state'] == 'pending', result
+    third = start('取消申请 '+result['request_id']+'，原因是客户要求。')
+    proposal = client.get(base+'/'+third).json()['events'][-1]
+    assert proposal['data']['target'] == result['request_id']
+    closed = client.post(base+'/'+third+'/confirm', headers=headers).json()
+    assert closed['state'] == 'closed' and closed['close_reason'] == 'CANCELLED'
+
+
+def test_workbench_recovers_lost_confirmation_response(environment, endpoint, monkeypatch):
+    from refunddesk.entrypoints.api import app
+
+    client, engine, _ = environment
+    monkeypatch.setenv('MCP_BASE_URL', endpoint[0])
+    monkeypatch.setenv('MODEL_PROVIDER', 'demo')
+    headers = login(client)
+    path = '/api/agent/runs/' + client.post('/api/agent/runs', headers=headers,
+        json={'message':'申请订单 ORDER-1 退款，原因是重复购买。'}).json()['id']
+    submit = app.state.runs.submit
+    operations = []
+
+    async def lose_first_response(token, card, credential, key):
+        result = await submit(token, card, credential, key)
+        operations.append((credential, key))
+        return {'code':'TOOL_OUTCOME_UNKNOWN'} if len(operations) == 1 else result
+
+    monkeypatch.setattr(app.state.runs, 'submit', lose_first_response)
+    assert client.post(path+'/confirm', headers=headers).json()['code'] == 'TOOL_OUTCOME_UNKNOWN'
+    assert client.get(path).json()['state'] == 'unknown'
+    assert client.post(path+'/confirm', headers=headers).json()['state'] == 'pending'
+    assert len(operations) == 2 and operations[0] == operations[1]
+    assert scalar(engine, 'SELECT count(*) FROM refund_requests') == 1

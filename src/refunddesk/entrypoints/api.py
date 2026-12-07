@@ -9,7 +9,10 @@ from fastapi.responses import JSONResponse, Response
 from sqlalchemy.exc import SQLAlchemyError
 
 from refunddesk.adapters.http.api import error_status, router
+from refunddesk.adapters.http.runs import router as runs_router
+from refunddesk.agents.workbench import run, submit
 from refunddesk.application.mcp_access import McpAccessService
+from refunddesk.application.runs import RunService
 from refunddesk.application.services import BusinessError, IdentityService, RefundService
 from refunddesk.db import check_schema, open_engine
 from refunddesk.events import event, request_id
@@ -29,6 +32,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     clock = getattr(app.state, 'clock', SystemClock())
     factory = lambda: SqlUnitOfWork(engine)
     app.state.refunds = RefundService(factory, clock)
+    app.state.runs = RunService(factory, clock, app.state.refunds, run, submit)
     app.state.mcp_access = McpAccessService(factory, clock, mcp_token_ttl())
     app.state.identities = IdentityService(factory, clock, ScryptPasswords())
     app.state.cookie_secure = os.getenv('APP_ENV') not in {'development', 'test'}
@@ -43,6 +47,7 @@ app = FastAPI(title="RefundDesk", version="0.1.0", lifespan=lifespan)
 
 
 app.include_router(router)
+app.include_router(runs_router)
 
 
 @app.exception_handler(BusinessError)
