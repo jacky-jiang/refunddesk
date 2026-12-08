@@ -1,6 +1,3 @@
-export type Row = Record<string, unknown>;
-export type Step = { seq: number; kind: string; data: Row };
-export type Identity = { tenant_id: string; user_id: string; roles: string[] };
 const messages: Record<string, string> = {
   INVALID_CREDENTIALS: "登录失败，请核对租户 ID、用户 ID 和密码。",
   UNAUTHENTICATED: "登录已失效，请重新登录。",

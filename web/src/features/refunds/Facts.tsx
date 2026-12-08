@@ -1,4 +1,4 @@
-import type { Row } from "./api";
+import type { Row } from "../../shared/types";
 export const names: Record<string, string> = {
   ORDER_UNPAID: "订单尚未支付",
   PAYMENT_TIME_INVALID: "支付时间异常",
@@ -120,13 +120,15 @@ function render(key: string, value: unknown, scope?: string): React.ReactNode {
     return value.length
       ? value.map((v, i) => <section key={i}>{render(key, v, scope)}</section>)
       : "—";
-  if (typeof value === "object") return <Facts row={value as Row} scope={key} />;
+  if (typeof value === "object")
+    return <Facts row={value as Row} scope={key} />;
   if (key.endsWith("_minor") && typeof value === "number")
     return (value / 100).toLocaleString("zh-CN", {
       style: "currency",
       currency: "CNY",
     });
-  if (key === "state" && scope === "payment" && value === "pending") return "等待渠道处理";
+  if (key === "state" && scope === "payment" && value === "pending")
+    return "等待渠道处理";
   if (typeof value === "boolean") {
     if (key === "eligible") return value ? "符合" : "不符合";
     return value ? "是" : "否";
