@@ -43,7 +43,7 @@ def test_adopt_preserves_data_and_repeats(isolated_schema):
     command.upgrade(Config('alembic.ini'), 'head')
     with engine.connect() as conn:
         assert conn.scalar(text('SELECT name FROM tenants')) == 'Preserve me'
-        assert conn.scalar(text('SELECT version_num FROM alembic_version')) == '0005'
+        assert conn.scalar(text('SELECT version_num FROM alembic_version')) == '0006'
 
 
 def test_adopt_rejects_constraint_drift(isolated_schema):

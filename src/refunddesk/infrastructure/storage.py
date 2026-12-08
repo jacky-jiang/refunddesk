@@ -5,7 +5,6 @@ from types import TracebackType
 from typing import Self, TypeVar
 
 from pydantic import TypeAdapter
-from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncTransaction
 
 from refunddesk.application.ports import Repository
@@ -29,6 +28,7 @@ from refunddesk.application.types import (
     SecurityEvent,
     Session,
 )
+from refunddesk.infrastructure.members import SqlMembers
 
 T = TypeVar('T')
 
@@ -46,20 +46,7 @@ AUDIT_ADAPTER = TypeAdapter(Audit)
 DUEREFUND_ADAPTER = TypeAdapter(DueRefund)
 
 
-class SqlRepository:
-    def __init__(self, connection: AsyncConnection) -> None:
-        self.conn = connection
-
-    async def one(self, sql: str, values: Mapping[str, object]) -> dict[str, object] | None:
-        row = (await self.conn.execute(text(sql), dict(values))).mappings().first()
-        return dict(row) if row else None
-
-    async def many(self, sql: str, values: Mapping[str, object]) -> list[dict[str, object]]:
-        return [dict(row) for row in (await self.conn.execute(text(sql), dict(values))).mappings()]
-
-    async def execute(self, sql: str, values: Mapping[str, object]) -> None:
-        await self.conn.execute(text(sql), dict(values))
-
+class SqlRepository(SqlMembers):
     async def one_typed(self, adapter: TypeAdapter[T], sql: str,
                         values: Mapping[str, object]) -> T | None:
         row = await self.one(sql, values)
@@ -92,10 +79,9 @@ class SqlRepository:
         await self.execute('UPDATE agent_runs SET state=:state WHERE tenant_id=:t AND id=:id', params)
 
     async def identity(self, user: str, tenant: str) -> Identity | None:
-        return await self.one_typed(IDENTITY_ADAPTER, '''SELECT u.id, u.display_name, array_agg(m.role ORDER BY m.role) roles
-            FROM users u JOIN memberships m ON m.user_id=u.id
-            WHERE u.id=:user AND m.tenant_id=:tenant AND u.enabled
-            GROUP BY u.id, u.display_name''', {'user': user, 'tenant': tenant})
+        return await self.one_typed(IDENTITY_ADAPTER, '''SELECT user_id AS id, display_name,
+            roles || CASE WHEN management='member' THEN ARRAY[]::text[] ELSE ARRAY[management] END AS roles
+            FROM tenant_members WHERE user_id=:user AND tenant_id=:tenant AND enabled AND state='active' ''', {'user': user, 'tenant': tenant})
 
     async def mcp_token(self, token_hash: str) -> McpToken | None:
         return await self.one_typed(MCP_TOKEN_ADAPTER,

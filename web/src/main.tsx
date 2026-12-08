@@ -2,60 +2,19 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { api, type Identity, type Row, type Step } from "./api";
 import { Facts, names } from "./facts";
+import { Accounts, Members } from "./accounts";
 import "./style.css";
 
+function money(value: unknown) {
+  return (Number(value) / 100).toLocaleString("zh-CN", {
+    style: "currency",
+    currency: "CNY",
+  });
+}
 type Notice = (s: string) => void;
 type Detail = { request: Row; timeline: Row[]; payment: Row | null };
 function fields(form: HTMLFormElement) {
   return Object.fromEntries(new FormData(form)) as Record<string, string>;
-}
-function Login({
-  enter,
-  notify,
-}: {
-  enter: (v: Identity) => void;
-  notify: Notice;
-}) {
-  return (
-    <main className="login">
-      <h1>登录退款工作台</h1>
-      <form
-        onSubmit={async (e) => {
-          e.preventDefault();
-          try {
-            const res = await api<{ csrf_token: string }>(
-              "/auth/login",
-              fields(e.currentTarget),
-            );
-            sessionStorage.setItem("csrf", res.csrf_token);
-            enter(await api<Identity>("/auth/me"));
-            notify("");
-          } catch (err) {
-            notify(String(err));
-          }
-        }}
-      >
-        <label>
-          租户
-          <input required name="tenant_id" />
-        </label>
-        <label>
-          用户 ID
-          <input required name="user_id" autoComplete="username" />
-        </label>
-        <label>
-          密码
-          <input
-            required
-            name="password"
-            type="password"
-            autoComplete="current-password"
-          />
-        </label>
-        <button>登录</button>
-      </form>
-    </main>
-  );
 }
 function Chat({
   me,
@@ -113,72 +72,134 @@ function Chat({
       setBusy(false);
     }
   }
+  const order = steps.find((s) => s.kind === "get_order")?.data;
+  const policy = steps.find((s) => s.kind === "policy")?.data;
+  const tools = steps.filter((s) => s.kind === "tool");
+  async function discard() {
+    setBusy(true);
+    try {
+      await api("/agent/runs/" + encodeURIComponent(run) + "/discard", {});
+    } catch (err) {
+      notify(String(err));
+    } finally {
+      refresh((v) => v + 1);
+      setBusy(false);
+    }
+  }
   return (
     <>
       <h1>客服工作台</h1>
-      <form
-        onSubmit={async (e) => {
-          e.preventDefault();
-          const form = e.currentTarget;
-          setBusy(true);
-          notify("");
-          try {
-            const res = await api<{ id: string }>("/agent/runs", {
-              ...fields(form),
-              ...(state === "clarification" ? { parent_run_id: run } : {}),
-            });
-            sessionStorage.setItem(key, res.id);
-            setRun(res.id);
-            form.reset();
-          } catch (err) {
-            notify(String(err));
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        <label>
-          客服消息
-          <textarea
-            required
-            name="message"
-            maxLength={2000}
-            placeholder="查看订单 DEMO-1001 是否能退款，原因是重复购买。"
-          />
-        </label>
-        <button disabled={busy || state === "running"}>发送</button>
-      </form>
-      <div aria-live="polite">
-        {steps
-          .filter((s) => s.kind !== "finished")
-          .map((s) => (
-            <article key={s.seq}>
-              {s.kind === "tool" ? (
-                <small>
-                  调用工具 · {names[String(s.data.name)] || String(s.data.name)}
-                </small>
-              ) : (
-                <>
-                  <h3>{names[s.kind] || s.kind}</h3>
+      <div className="chat-columns">
+        <section className="chat panel">
+          <div aria-live="polite" className="stream">
+            {steps
+              .filter(
+                (s) =>
+                  !["finished", "get_order", "policy", "tool"].includes(s.kind),
+              )
+              .map((s) => (
+                <section className={"bubble " + s.kind} key={s.seq}>
+                  <h3>
+                    {s.kind === "proposal"
+                      ? s.data.action === "cancel"
+                        ? "取消退款申请"
+                        : "创建退款申请"
+                      : names[s.kind] || s.kind}
+                  </h3>
                   <Facts row={s.data} />
-                </>
-              )}
-              {s.kind === "proposal" &&
-                ["confirmation", "unknown", "submitting"].includes(state) && (
-                  <button disabled={busy} onClick={confirm}>
-                    {state === "confirmation"
-                      ? "核对并确认提交"
-                      : "使用原操作重试"}
-                  </button>
-                )}
-              {s.kind === "submitted" &&
-                typeof s.data.request_id === "string" && (
-                  <button onClick={() => open(String(s.data.request_id))}>
-                    查看退款详情
-                  </button>
-                )}
-            </article>
-          ))}
+                  {s.kind === "message" && tools.length > 0 && (
+                    <details>
+                      <summary>
+                        {state === "running" ? "正在查询" : "查询步骤"} ·{" "}
+                        {tools.length} 项
+                      </summary>
+                      {tools.map((t) => (
+                        <p key={t.seq}>
+                          {names[String(t.data.name)] || String(t.data.name)}
+                        </p>
+                      ))}
+                    </details>
+                  )}
+                  {s.kind === "proposal" &&
+                    ["confirmation", "unknown", "submitting"].includes(
+                      state,
+                    ) && (
+                      <>
+                        <p>
+                          {s.data.action === "create"
+                            ? "提交后进入主管审批。"
+                            : "确认后关闭这笔待审批申请。"}
+                        </p>
+                        <button disabled={busy} onClick={confirm}>
+                          {state === "confirmation"
+                            ? s.data.action === "create"
+                              ? "确认提交申请"
+                              : "确认取消申请"
+                            : "使用原操作重试"}
+                        </button>
+                        {state === "confirmation" && (
+                          <button
+                            className="secondary"
+                            onClick={discard}
+                            disabled={busy}
+                          >
+                            放弃
+                          </button>
+                        )}
+                      </>
+                    )}
+                  {s.kind === "submitted" &&
+                    typeof s.data.request_id === "string" && (
+                      <button onClick={() => open(String(s.data.request_id))}>
+                        查看退款详情
+                      </button>
+                    )}
+                </section>
+              ))}
+          </div>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const form = e.currentTarget;
+              setBusy(true);
+              notify("");
+              try {
+                const res = await api<{ id: string }>("/agent/runs", {
+                  ...fields(form),
+                  ...(state === "clarification" ? { parent_run_id: run } : {}),
+                });
+                sessionStorage.setItem(key, res.id);
+                setRun(res.id);
+                form.reset();
+              } catch (err) {
+                notify(String(err));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            <label>
+              客服消息
+              <textarea
+                required
+                name="message"
+                maxLength={2000}
+                placeholder="查看订单 DEMO-1001 是否能退款，原因是重复购买。"
+              />
+            </label>
+            <button disabled={busy || state === "running"}>发送</button>
+          </form>
+        </section>
+        <section className="panel order-panel">
+          <h2>订单详情</h2>
+          {order ? <Facts row={order} /> : <p>查询订单后显示订单信息。</p>}
+          {policy && (
+            <>
+              <h3>政策依据</h3>
+              <Facts row={policy} />
+            </>
+          )}
+        </section>
       </div>
     </>
   );
@@ -221,25 +242,61 @@ function DetailView({ id, notify }: { id: string; notify: Notice }) {
       </form>
       {detail && (
         <>
-          <article>
-            <h2>
-              {names[String(detail.request.state)] ||
-                String(detail.request.state)}
-            </h2>
-            <Facts row={detail.request} />
+          <article className="refund-summary">
+            <div>
+              <small>退款状态</small>
+              <h2>
+                {names[String(detail.request.state)] ||
+                  String(detail.request.state)}
+              </h2>
+            </div>
+            <div>
+              <small>退款金额</small>
+              <h2>{money(detail.request.amount_minor)}</h2>
+            </div>
+            <div>
+              <small>订单编号</small>
+              <strong>{String(detail.request.order_no)}</strong>
+            </div>
           </article>
-          {detail.payment && (
-            <article>
-              <h3>支付进度</h3>
-              <Facts row={detail.payment} scope="payment" />
-            </article>
+          {["manual", "reconciling"].includes(String(detail.request.state)) && (
+            <p className="warning">
+              {detail.request.state === "manual"
+                ? "支付结果仍待核实，请联系主管。"
+                : "支付渠道尚未确认最终结果，系统将继续核实。"}
+            </p>
           )}
-          <article>
-            <h3>业务时间线</h3>
-            {detail.timeline.map((e) => (
-              <Facts key={String(e.id)} row={e} />
-            ))}
-          </article>
+          <div className="detail-columns">
+            <article>
+              <h2>业务时间线</h2>
+              <ol className="timeline">
+                {detail.timeline.map((e) => (
+                  <li key={String(e.id)}>
+                    <small>
+                      {new Date(String(e.occurred_at)).toLocaleString()}
+                    </small>{" "}
+                    <strong>
+                      {names[String(e.action)] || String(e.action)}
+                    </strong>
+                    <div>{String(e.actor)}</div>
+                    <Facts row={(e.details || {}) as Row} />
+                  </li>
+                ))}
+              </ol>
+            </article>
+            <section>
+              <article>
+                <h3>申请信息</h3>
+                <Facts row={detail.request} />
+              </article>
+              {detail.payment && (
+                <article>
+                  <h3>支付进度</h3>
+                  <Facts row={detail.payment} scope="payment" />
+                </article>
+              )}
+            </section>
+          </div>
         </>
       )}
     </>
@@ -261,6 +318,8 @@ function Queue({
   const [selected, select] = useState(""),
     [detail, setDetail] = useState<Detail | null>(null),
     [busy, setBusy] = useState(false);
+  const [decision, setDecision] = useState(""),
+    [note, setNote] = useState("");
   useEffect(() => {
     let active = true;
     setRows([]);
@@ -284,6 +343,8 @@ function Queue({
   useEffect(() => {
     let active = true;
     setDetail(null);
+    setDecision("");
+    setNote("");
     if (selected)
       api<Detail>("/refunds/" + encodeURIComponent(selected))
         .then((v) => {
@@ -336,105 +397,232 @@ function Queue({
               </label>
             ))}
           </div>
-          <button>查询</button>
+          <button>查询</button>{" "}
+          <button
+            type="reset"
+            className="secondary"
+            onClick={() => {
+              filter("");
+              page(0);
+              reload((n) => n + 1);
+            }}
+          >
+            重置
+          </button>
         </form>
       )}
-      {rows.length === 0 && <p>当前没有记录</p>}
-      {rows.map((r) => (
-        <article key={String(r.id)}>
-          <strong>{audit ? String(r.action) : String(r.order_no)}</strong>
-          <Facts
-            row={
-              audit
-                ? {
-                    actor: r.actor,
-                    occurred_at: r.occurred_at,
-                    details: r.details,
-                  }
-                : {
-                    amount_minor: r.amount_minor,
-                    reason: r.reason,
-                    approve_by: r.approve_by,
-                  }
-            }
-          />
-          <button
-            onClick={() =>
-              audit ? open(String(r.request_id)) : select(String(r.id))
-            }
-          >
-            {audit ? "查看申请" : "查看并审批"}
-          </button>
-        </article>
-      ))}
-      <div className="pager">
-        <button disabled={!offset} onClick={() => page(offset - 20)}>
-          上一页
-        </button>
-        <button disabled={rows.length < 20} onClick={() => page(offset + 20)}>
-          下一页
-        </button>
-      </div>
-      {detail && (
-        <article>
-          <h2>申请详情</h2>
-          <Facts row={detail.request} />
-          {detail.request.state === "pending" && (
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                const body = fields(e.currentTarget);
-                setBusy(true);
-                try {
-                  await api(
-                    "/approvals/" + encodeURIComponent(selected) + "/decision",
-                    body,
-                  );
-                  notify("审批决定已保存");
-                } catch (err) {
-                  notify("审批未提交，已重新读取申请。" + String(err));
-                } finally {
-                  reload((n) => n + 1);
-                  setBusy(false);
-                }
-              }}
-            >
-              <label>
-                审批决定
-                <select name="decision">
-                  <option value="approve">批准</option>
-                  <option value="reject">拒绝</option>
-                </select>
-              </label>
-              <label>
-                审批意见
-                <input required name="note" maxLength={2000} />
-              </label>
-              <button disabled={busy}>提交决定</button>
-            </form>
+      <div className={audit ? "" : "approval-columns"}>
+        <section className="panel">
+          <h2>{audit ? "操作记录" : "待审批"}</h2>
+          {audit ? (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    {["时间", "操作人", "业务动作", "申请编号", "详情"].map(
+                      (v) => (
+                        <th key={v}>{v}</th>
+                      ),
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((r) => (
+                    <tr key={String(r.id)}>
+                      <td>
+                        {new Date(String(r.occurred_at)).toLocaleString()}
+                      </td>
+                      <td>{String(r.actor)}</td>
+                      <td>{names[String(r.action)] || String(r.action)}</td>
+                      <td>{String(r.request_id)}</td>
+                      <td>
+                        <button
+                          className="link"
+                          onClick={() => open(String(r.request_id))}
+                        >
+                          查看申请
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            rows.map((r) => (
+              <button
+                key={String(r.id)}
+                className={"ticket " + (selected === r.id ? "chosen" : "")}
+                onClick={() => select(String(r.id))}
+              >
+                <strong>
+                  {String(r.order_no)}　{money(r.amount_minor)}
+                </strong>
+                <small>
+                  {String(r.applicant_id)} · {String(r.reason)}
+                </small>
+                <small>
+                  截止 {new Date(String(r.approve_by)).toLocaleString()}
+                </small>
+              </button>
+            ))
           )}
-        </article>
-      )}
+          {rows.length === 0 && <p>当前没有记录</p>}
+          <div className="pager">
+            <button disabled={!offset} onClick={() => page(offset - 20)}>
+              上一页
+            </button>
+            <button
+              disabled={rows.length < 20}
+              onClick={() => page(offset + 20)}
+            >
+              下一页
+            </button>
+          </div>
+        </section>
+        {!audit && !detail && (
+          <section className="panel">
+            <h2>申请详情</h2>
+            <p>从待审批队列选择申请。</p>
+          </section>
+        )}
+        {detail && (
+          <article className="approval-detail">
+            <h2>申请详情</h2>
+            <Facts row={detail.request} />
+            {detail.request.state !== "pending" && (
+              <Facts
+                row={{
+                  timeline: detail.timeline.filter((e) =>
+                    ["approve", "reject"].includes(String(e.action)),
+                  ),
+                }}
+              />
+            )}
+            {detail.request.state === "pending" && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const body = fields(e.currentTarget);
+                  setBusy(true);
+                  try {
+                    await api(
+                      "/approvals/" +
+                        encodeURIComponent(selected) +
+                        "/decision",
+                      body,
+                    );
+                    notify("审批决定已保存");
+                  } catch (err) {
+                    notify("审批未提交，已重新读取申请。" + String(err));
+                  } finally {
+                    reload((n) => n + 1);
+                    setBusy(false);
+                  }
+                }}
+              >
+                <fieldset>
+                  <legend>审批决定</legend>
+                  {[
+                    ["approve", "批准"],
+                    ["reject", "拒绝"],
+                  ].map(([value, label]) => (
+                    <label key={value} className="choice">
+                      <input
+                        type="radio"
+                        required
+                        name="decision"
+                        value={value}
+                        checked={decision === value}
+                        onChange={() => setDecision(value)}
+                      />
+                      {label}
+                    </label>
+                  ))}
+                </fieldset>
+                <label>
+                  审批意见
+                  <textarea
+                    required
+                    name="note"
+                    maxLength={2000}
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                  />
+                </label>
+                <button disabled={busy || !decision || !note.trim()}>
+                  提交决定
+                </button>
+              </form>
+            )}
+          </article>
+        )}
+      </div>
     </>
   );
 }
 function App() {
+  const [accountPage, resetAccountPage] = useState(0);
+  useEffect(() => {
+    function openInvite() {
+      if (new URLSearchParams(location.hash.slice(1)).has("activate")) {
+        enter(null);
+        setTab("");
+        notify("");
+        resetAccountPage((n) => n + 1);
+      }
+    }
+    window.addEventListener("hashchange", openInvite);
+    return () => window.removeEventListener("hashchange", openInvite);
+  }, []);
   const [me, enter] = useState<Identity | null>(null),
     [notice, notify] = useState(""),
     [tab, setTab] = useState(""),
     [id, setId] = useState("");
   useEffect(() => {
-    if (sessionStorage.getItem("csrf"))
+    if (
+      !location.hash.startsWith("#activate=") &&
+      sessionStorage.getItem("csrf")
+    )
       api<Identity>("/auth/me")
         .then(enter)
         .catch(() => sessionStorage.removeItem("csrf"));
   }, []);
+  useEffect(() => {
+    function ended() {
+      sessionStorage.removeItem("csrf");
+      enter(null);
+      setTab("");
+      setId("");
+      notify("登录已失效，请重新登录。");
+    }
+    function refresh() {
+      if (me)
+        api<Identity>("/auth/me")
+          .then(enter)
+          .catch(() => {});
+    }
+    window.addEventListener("rd-session-ended", ended);
+    window.addEventListener("rd-permissions-changed", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.removeEventListener("rd-session-ended", ended);
+      window.removeEventListener("rd-permissions-changed", refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [me]);
   const tabs = me
     ? [
         ...(me.roles.includes("support") ? ["客服工作台"] : []),
         ...(me.roles.includes("supervisor") ? ["主管审批"] : []),
-        "退款详情",
-        "审计查询",
+        ...(me.roles.some((r) =>
+          ["support", "supervisor", "auditor"].includes(r),
+        )
+          ? ["退款详情", "审计查询"]
+          : []),
+        ...(me.roles.some((r) => ["owner", "admin"].includes(r))
+          ? ["租户管理"]
+          : []),
       ]
     : [];
   const current = tabs.includes(tab) ? tab : tabs[0];
@@ -473,7 +661,15 @@ function App() {
       </header>
       {notice && <aside role="status">{notice}</aside>}
       {!me ? (
-        <Login enter={enter} notify={notify} />
+        <Accounts
+          key={accountPage}
+          enter={(v) => {
+            enter(v);
+            notify("");
+            if (v.roles.some((r) => ["admin", "owner"].includes(r)))
+              setTab("租户管理");
+          }}
+        />
       ) : (
         <div className="layout">
           <nav>
@@ -491,7 +687,12 @@ function App() {
             ))}
           </nav>
           <main>
-            {current === "客服工作台" ? (
+            {current === "租户管理" ? (
+              <Members
+                me={me}
+                open={tabs.includes("退款详情") ? open : undefined}
+              />
+            ) : current === "客服工作台" ? (
               <Chat me={me} notify={notify} open={open} />
             ) : current === "退款详情" ? (
               <DetailView id={id} notify={notify} />

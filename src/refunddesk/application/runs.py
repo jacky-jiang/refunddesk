@@ -62,6 +62,17 @@ class RunService:
             await uow.commit()
             return {**info, 'events': [s for s in steps if s['kind'] != 'credential']}
 
+    async def discard(self, actor: Actor, run: str) -> None:
+        actor.require('support')
+        async with self.factory() as uow:
+            info = required(await uow.repo.run_info(actor.tenant_id, actor.user_id, run, True))
+            if info['state'] == 'discarded':
+                return
+            if info['state'] != 'confirmation':
+                raise BusinessError('INVALID_ACTION')
+            await uow.repo.step(actor.tenant_id, run, 'discarded', {}, 'discarded')
+            await uow.commit()
+
     async def confirm(self, actor: Actor, run: str, token: str) -> dict[str, Any]:
         actor.require('support')
         tenant = actor.tenant_id

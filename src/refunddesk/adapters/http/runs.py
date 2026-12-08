@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Query, Request, Response
 from pydantic import StringConstraints
 
 from refunddesk.adapters.http.api import Current, Input, Name
@@ -47,3 +47,9 @@ async def confirm(run: Name, actor: Current, request: Request) -> dict[str, obje
     if await request.body() not in {b'', b'{}'} or request.query_params:
         raise BusinessError('INVALID_INPUT')
     return await service(request).confirm(actor, run, await token(request))
+
+
+@router.post('/{run}/discard', status_code=204)
+async def discard(run: Name, actor: Current, request: Request) -> Response:
+    await service(request).discard(actor, run)
+    return Response(status_code=204)

@@ -1,6 +1,6 @@
 # RefundDesk
 
-当前 I3 在 I1/I2 业务闭环上增加内部 MCP 授权、五个业务工具、政策资源及 Python Client。业务数据库最新版本为 `0005`，支付服务使用独立数据库；Agent 与前端仍属于 I4。
+当前 I4 提供退款 Agent、Web 工作台、租户注册与成员管理。业务数据库最新版本为 `0006`，支付服务使用独立数据库。
 
 I3 契约和演示见 [docs/i3-api.md](docs/i3-api.md)，验证记录见 [docs/i3-validation.md](docs/i3-validation.md)。
 
@@ -58,7 +58,7 @@ uv run --locked alembic upgrade head
 
 该命令需要创建核验 schema、表以及写入版本表的权限。核验 schema 在成功时删除、失败时随事务回滚。锁等待超时为 5 秒，单语句超时为 60 秒，同 schema 的接管操作串行执行。它接受无版本、`0001` 或 `0002`，可重复执行，但不会核验演示数据的业务内容。
 
-`adopt_schema` 仅登记 `0002` 基线，之后 `alembic upgrade head` 追加身份表及执行字段到 `0005 (head)`。已经升级到 `0003` 的库不再执行接管命令。**不要重新执行已有批次的演示数据脚本。**
+`adopt_schema` 仅登记 `0002` 基线，之后 `alembic upgrade head` 追加身份表及执行字段到 `0006 (head)`。已经升级到 `0003` 的库不再执行接管命令。**不要重新执行已有批次的演示数据脚本。**
 
 ### B. 新库，尚未建立业务表
 
@@ -109,7 +109,7 @@ curl -i http://127.0.0.1:8002/health/live
 curl -i -X OPTIONS http://127.0.0.1:8001/mcp
 ```
 
-API `live` 只检查进程；`ready` 查询目标 schema 的 `alembic_version`，要求版本为 `0005`。成功返回 200 和 `{"status":"ready"}`；数据库不可达、权限不足、缺失版本表或版本不匹配时返回 503 / `DATABASE_NOT_READY`。这不是对全部表结构的再次核验。API 响应包含 `X-Request-ID`，可关联 JSON 请求日志。
+API `live` 只检查进程；`ready` 查询目标 schema 的 `alembic_version`，要求版本为 `0006`。成功返回 200 和 `{"status":"ready"}`；数据库不可达、权限不足、缺失版本表或版本不匹配时返回 503 / `DATABASE_NOT_READY`。这不是对全部表结构的再次核验。API 响应包含 `X-Request-ID`，可关联 JSON 请求日志。
 
 模拟支付应返回包含 `mock-payment` 的健康响应。MCP `/health/live` 和 `/health/ready` 分别验证存活与数据库就绪；匿名访问 `/mcp` 应返回401。真实协议、工具和权限由 `tests/i3` 验证。
 
@@ -277,3 +277,9 @@ Client使用锁定SDK所需的httpx2 2.16.0；普通HTTP仍使用httpx。全部�
 
 数据库0005与严格要求0004的旧应用不兼容。应用回退应使用已兼容0005检查的构建，保留令牌表；
 结构恢复须在已确认备份和恢复方案下进行，不执行自动drop降级。
+
+## I4 租户与工作台
+
+应用、MCP 和 Worker 使用业务库迁移 0006。备份目标 schema 后运行 `uv run alembic upgrade head`。支付库沿用原结构。已有用户继续使用原登录 ID 和退款权限。若需为旧租户开启成员管理，由运维核实归属后运行 `uv run python -m refunddesk.entrypoints.tenant_owner TENANT_ID USER_ID`，指定已有密码且有效的成员为首位创建人。重复指定同一人可安全重试，已有创建人的租户不能转让。恢复旧版本时使用匹配版本备份，或提供兼容新版有效成员视图的前向修复。
+
+Web 启动命令见 web/README.md。新企业在登录页选择“注册新租户”，注册成功后复制生成的登录信息。管理页创建成员后，将一次性链接单独交给本人；链接有效期 24 小时，重新生成会使旧链接失效。管理员与创建人可同时具有退款角色。移除或撤销主管权限若影响未结申请，系统返回申请编号并要求先安排合格接手人。

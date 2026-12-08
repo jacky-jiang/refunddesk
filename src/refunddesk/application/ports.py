@@ -3,6 +3,7 @@ from datetime import datetime
 from types import TracebackType
 from typing import Protocol, Self
 
+from refunddesk.application.member_types import MemberPort
 from refunddesk.application.types import (
     Audit,
     AuditFilters,
@@ -30,10 +31,11 @@ class Clock(Protocol):
 
 
 class Passwords(Protocol):
+    def encode(self, password: str) -> str: ...
     def verify(self, password: str, encoded: str | None) -> bool: ...
 
 
-class Repository(Protocol):
+class Repository(MemberPort, Protocol):
     async def new_run(self, tenant: str, user: str, run: str, trace: str, now: datetime) -> None: ...
     async def run_info(self, tenant: str, user: str, run: str, lock: bool) -> dict[str, object] | None: ...
     async def steps(self, tenant: str, run: str, after: int) -> list[dict[str, object]]: ...

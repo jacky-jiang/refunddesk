@@ -163,9 +163,17 @@ class RefundService:
         return {'action': action, 'target': target, 'reason': reason,
                 'amount_minor': row['amount_minor'], 'currency': row['currency']}
 
+    async def current_role(self, repo: Repository, actor: Actor, role: str) -> None:
+        # Share the tenant lock with member revocation through this transaction.
+        await repo.lock_tenant(actor.tenant_id, shared=True)
+        identity = await repo.identity(actor.user_id, actor.tenant_id)
+        if not identity or role not in identity['roles']:
+            raise BusinessError('FORBIDDEN')
+
     async def confirm(self, actor: Actor, action: str, target: str, reason: str) -> ConfirmationResult:
         actor.require('support')
         async with self.factory() as uow:
+            await self.current_role(uow.repo, actor, 'support')
             snapshot = await self.snapshot(uow.repo, actor, action, target, reason)
             now = self.clock.now()
             confirmation_id = secrets.token_urlsafe(32)
@@ -193,6 +201,7 @@ class RefundService:
             raise BusinessError('IDEMPOTENCY_KEY_REQUIRED')
         fingerprint = payload_digest({'action': action, 'target': target, 'reason': reason})
         async with self.factory() as uow:
+            await self.current_role(uow.repo, actor, 'support')
             repo = uow.repo
             await repo.lock_key(json.dumps([actor.tenant_id, actor.user_id, action, key]))
             previous = await repo.idempotency(actor.tenant_id, actor.user_id, action, key)
@@ -247,6 +256,7 @@ class RefundService:
         if decision not in {'approve', 'reject'}:
             raise BusinessError('INVALID_DECISION')
         async with self.factory() as uow:
+            await self.current_role(uow.repo, actor, 'supervisor')
             repo = uow.repo
             row = required(await repo.request(actor.tenant_id, request_id))
             required(await repo.order(actor.tenant_id, row['order_no'], lock=True))
@@ -286,6 +296,7 @@ class RefundService:
         if not key or len(key) > 128:
             raise BusinessError('IDEMPOTENCY_KEY_REQUIRED')
         async with self.factory() as uow:
+            await self.current_role(uow.repo, actor, 'supervisor')
             repo = uow.repo
             await repo.lock_key(json.dumps([actor.tenant_id, actor.user_id, 'reconcile', key]))
             previous = await repo.manual_key(actor.tenant_id, actor.user_id, key)
@@ -307,6 +318,7 @@ class RefundService:
     async def ship(self, actor: Actor, number: str) -> OrderResult:
         actor.require('supervisor')
         async with self.factory() as uow:
+            await self.current_role(uow.repo, actor, 'supervisor')
             order = required(await uow.repo.order(actor.tenant_id, number, lock=True))
             if order['paid_at'] is None or order['refund_state'] != 'none' or order['shipped_at']:
                 raise BusinessError('STATE_CONFLICT')

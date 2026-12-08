@@ -20,6 +20,7 @@ export const names: Record<string, string> = {
   CONTACT_SUPERVISOR: "联系主管核实",
   CONTACT_SUPPORT: "联系售后客服",
   NONE: "已结束",
+  discarded: "已放弃本次操作",
   policy: "政策依据",
   read_policy: "读取政策版本",
   version: "版本",

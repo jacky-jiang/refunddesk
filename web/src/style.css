@@ -163,3 +163,265 @@ aside {
     padding-top: 0;
   }
 }
+:root {
+  background: #f4f7f5;
+  color: #19362f;
+}
+header {
+  background: white;
+  color: #13493a;
+  border-bottom: 1px solid #d9e3de;
+  padding: 0.8rem 2.1rem;
+  min-height: 4rem;
+}
+header button,
+.secondary {
+  background: white;
+  color: #165c49;
+  border: 1px solid #afc3b8;
+}
+.layout {
+  max-width: none;
+  grid-template-columns: 12rem minmax(0, 1fr);
+  gap: 0;
+  min-height: calc(100vh - 4rem);
+}
+nav {
+  background: white;
+  border-right: 1px solid #d9e3de;
+}
+main {
+  padding: 1.4rem clamp(1rem, 2.4vw, 2.8rem) 3rem;
+  max-width: 98rem;
+  width: 100%;
+  margin: 0 auto;
+}
+h1 {
+  margin: 0.5rem 0 1.4rem;
+  font-size: 1.85rem;
+}
+h2 {
+  font-size: 1.25rem;
+}
+.account {
+  min-height: calc(100vh - 4rem);
+  display: grid;
+  align-items: center;
+  justify-items: center;
+  padding: 2rem 1rem;
+}
+.account-card {
+  background: white;
+  border: 1px solid #cfdbd3;
+  border-radius: 10px;
+  padding: 2rem;
+  width: min(100%, 29rem);
+}
+.account form,
+.chat form {
+  border: 0;
+  padding: 0;
+  margin: 1rem 0 0;
+}
+.account-card h1 {
+  margin: 0 0 1.3rem;
+}
+.wide {
+  width: 100%;
+  margin-top: 0.7rem;
+}
+.password {
+  display: flex;
+  align-items: center;
+  position: relative;
+}
+.password input {
+  padding-right: 3.8rem;
+}
+.password .plain {
+  position: absolute;
+  right: 0.2rem;
+  color: #375c4c;
+  background: transparent;
+}
+.link {
+  color: #136248;
+  background: transparent;
+  padding: 0.4rem;
+  text-decoration: underline;
+}
+.danger,
+.error {
+  color: #86312c;
+}
+.error,
+.warning {
+  padding: 0.8rem;
+  background: #fff3ea;
+  border-radius: 6px;
+}
+.panel,
+.bubble {
+  background: white;
+  border: 1px solid #d5e0d9;
+  border-radius: 9px;
+  padding: 1.15rem;
+}
+.panel h2 {
+  margin: 0 0 1rem;
+}
+.chat-columns,
+.detail-columns,
+.approval-columns {
+  display: grid;
+  gap: 1rem;
+  align-items: start;
+  grid-template-columns: minmax(0, 1.75fr) minmax(16rem, 1fr);
+}
+.chat form {
+  padding-top: 1rem;
+  border-top: 1px solid #d5e0d9;
+}
+.stream:empty {
+  display: none;
+}
+.bubble {
+  margin-bottom: 0.8rem;
+}
+.bubble.message,
+.chosen {
+  background: #e7f3ec;
+}
+.bubble.proposal,
+.warning {
+  background: #fff8e9;
+  border-color: #dbc899;
+}
+.bubble button + button {
+  margin-left: 0.6rem;
+}
+.order-panel {
+  position: sticky;
+  top: 1rem;
+}
+.order-panel h3 {
+  margin-top: 1.5rem;
+}
+fieldset {
+  border: 1px solid #cfdbd3;
+  border-radius: 7px;
+  margin: 1rem 0;
+  padding: 0.8rem;
+}
+.choice {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 1rem 0 0;
+  gap: 0.4rem;
+}
+.choice input {
+  width: auto;
+  margin: 0;
+}
+.table-wrap {
+  overflow-x: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.93rem;
+}
+td,
+th {
+  padding: 0.8rem 0.65rem;
+  text-align: left;
+  border-bottom: 1px solid #dbe5de;
+}
+th {
+  background: #eef3f0;
+}
+.toolbar,
+.refund-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.refund-summary strong {
+  display: block;
+}
+.refund-summary h2 {
+  margin: 0.25rem 0;
+}
+.pager {
+  margin-top: 0.8rem;
+}
+.approval-columns {
+  grid-template-columns: minmax(15rem, 0.8fr) minmax(0, 1.8fr);
+}
+.ticket {
+  display: block;
+  width: 100%;
+  background: white;
+  color: #234639;
+  text-align: left;
+  border-bottom: 1px solid #d0ddd6;
+  border-radius: 0;
+}
+.ticket small {
+  display: block;
+  margin-top: 0.3rem;
+}
+.ticket.chosen {
+  background: #dff1e8;
+  border-left: 3px solid #14634c;
+}
+.approval-detail,
+.detail-columns article {
+  margin-top: 0;
+}
+.timeline {
+  padding-left: 1rem;
+}
+.timeline li {
+  padding: 0 0 1rem 0.4rem;
+}
+.hint,
+summary {
+  font-size: 0.9rem;
+  color: #406753;
+}
+summary {
+  cursor: pointer;
+}
+@media (max-width: 850px) {
+  .chat-columns,
+  .detail-columns,
+  .approval-columns {
+    grid-template-columns: 1fr;
+  }
+  .order-panel {
+    position: static;
+  }
+  .layout {
+    grid-template-columns: 10rem minmax(0, 1fr);
+  }
+}
+@media (max-width: 700px) {
+  .layout {
+    display: block;
+  }
+  nav {
+    border-bottom: 1px solid #d9e3de;
+  }
+  .toolbar,
+  .refund-summary {
+    flex-wrap: wrap;
+  }
+  header {
+    padding: 0.65rem 0.9rem;
+  }
+  .account-card {
+    padding: 1.4rem;
+  }
+}

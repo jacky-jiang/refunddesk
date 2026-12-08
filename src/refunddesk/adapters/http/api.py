@@ -89,9 +89,7 @@ async def current(request: Request) -> Actor:
 Current = Annotated[Actor, Depends(current)]
 
 
-@router.post('/auth/login', response_model=LoginOut)
-async def login(data: Login, request: Request, response: Response,
-                x_csrf_protection: Annotated[str | None, Header()] = None) -> Mapping[str, object]:
+async def public_write(request: Request, x_csrf_protection: Annotated[str | None, Header()] = None) -> None:
     # A custom header forces cross-origin browsers to preflight; no CORS credentials allowed.
     if x_csrf_protection != '1':
         raise BusinessError('CSRF_INVALID')
@@ -99,6 +97,12 @@ async def login(data: Login, request: Request, response: Response,
     expected: str = request.app.state.public_origin
     if origin and origin.rstrip('/') != (expected or str(request.base_url).rstrip('/')):
         raise BusinessError('CSRF_INVALID')
+
+
+@router.post('/auth/login', response_model=LoginOut)
+async def login(data: Login, request: Request, response: Response,
+                x_csrf_protection: Annotated[str | None, Header()] = None) -> Mapping[str, object]:
+    await public_write(request, x_csrf_protection)
     result = await identities(request).login(data.user_id, data.password, data.tenant_id)
     old_token = request.cookies.get('rd_session')
     if old_token:

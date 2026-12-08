@@ -572,3 +572,16 @@ def test_workbench_recovers_lost_confirmation_response(environment, endpoint, mo
     assert client.post(path+'/confirm', headers=headers).json()['state'] == 'pending'
     assert len(operations) == 2 and operations[0] == operations[1]
     assert scalar(engine, 'SELECT count(*) FROM refund_requests') == 1
+
+
+def test_discard_is_persistent_and_prevents_confirmation(environment, endpoint, monkeypatch):
+    client, engine, _ = environment
+    monkeypatch.setenv('MCP_BASE_URL', endpoint[0])
+    monkeypatch.setenv('MODEL_PROVIDER','demo')
+    headers = login(client)
+    run = client.post('/api/agent/runs',headers=headers,json={'message':'申请订单 ORDER-1 退款，原因是重复购买。'}).json()
+    path = '/api/agent/runs/'+run['id']
+    assert client.post(path+'/discard',headers=headers).status_code == 204
+    assert client.get(path).json()['state'] == 'discarded'
+    assert client.post(path+'/confirm',headers=headers).status_code == 422
+    assert scalar(engine,'SELECT count(*) FROM refund_requests') == 0
