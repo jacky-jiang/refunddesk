@@ -61,6 +61,20 @@ services:
     command: [python, -m, refunddesk.entrypoints.expiry]
   mcp:
     build: .
+    environment:
+      APP_ENV: development
+      DB_SSLMODE: disable
+      DATABASE_URL: postgresql+psycopg://refunddesk:${RD_LOCAL_PG_PASSWORD:?set RD_LOCAL_PG_PASSWORD}@db:5432/refunddesk_dev
+      MCP_TOKEN_TTL_SECONDS: "300"
+      MCP_ALLOWED_HOSTS: "127.0.0.1:*,localhost:*,mcp:8001"
+      MCP_ALLOWED_ORIGINS: "http://127.0.0.1:*,http://localhost:*"
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health/ready')"]
+      interval: 10s
+      timeout: 6s
+      retries: 5
     command: [uvicorn, refunddesk.entrypoints.mcp:app, --host, 0.0.0.0, --port, "8001"]
     ports: ["127.0.0.1:8001:8001"]
   payment:

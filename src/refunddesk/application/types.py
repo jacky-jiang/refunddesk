@@ -177,3 +177,22 @@ class Detail(TypedDict):
     payment: PaymentProgress | None
     limit: int
     offset: int
+
+
+class McpToken(TypedDict):
+    token_hash: str
+    session_token_hash: str
+    user_id: str
+    tenant_id: str
+    audience: str
+    scopes: list[str]
+    created_at: datetime
+    expires_at: datetime
+    revoked_at: datetime | None
+
+
+class McpTokenResult(TypedDict):
+    access_token: str
+    token_type: str
+    expires_at: datetime
+    scope: str

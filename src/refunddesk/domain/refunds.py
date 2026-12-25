@@ -29,6 +29,10 @@ class Actor:
     user_id: str
     roles: frozenset[str]
 
+    def require_reader(self) -> None:
+        if not self.roles & {'support', 'supervisor', 'auditor'}:
+            raise BusinessError('FORBIDDEN')
+
     def require(self, role: str) -> None:
         if role not in self.roles:
             raise BusinessError('FORBIDDEN')

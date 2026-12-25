@@ -5,7 +5,8 @@ import pytest
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from refunddesk.workers.execution import JOB_ADAPTER, Executor
+from refunddesk.infrastructure.execution import JOB_ADAPTER
+from refunddesk.infrastructure.execution import SqlExecution as Executor
 
 
 @pytest.mark.parametrize('changes', [

@@ -12,10 +12,12 @@ from refunddesk.adapters.http.schemas import (
     EvaluationOut,
     IdentityOut,
     LoginOut,
+    McpTokenOut,
     OrderOut,
     PolicyOut,
     RefundOut,
 )
+from refunddesk.application.mcp_access import McpAccessService
 from refunddesk.application.services import Actor, BusinessError, IdentityService, RefundService
 
 router = APIRouter(prefix='/api')
@@ -26,7 +28,7 @@ def error_status(code: str) -> int:
         'INVALID_CREDENTIALS': 401, 'UNAUTHENTICATED': 401,
         'CSRF_INVALID': 403, 'FORBIDDEN': 403, 'SELF_APPROVAL_FORBIDDEN': 403,
         'NOT_FOUND': 404, 'INVALID_ACTION': 422, 'INVALID_DECISION': 422,
-        'INVALID_TIME_RANGE': 422, 'IDEMPOTENCY_KEY_REQUIRED': 422,
+        'INVALID_INPUT': 422, 'INVALID_TIME_RANGE': 422, 'IDEMPOTENCY_KEY_REQUIRED': 422,
     }.get(code, 409)
 
 Name = Annotated[str, StringConstraints(min_length=1, max_length=128, strip_whitespace=True)]
@@ -87,9 +89,7 @@ async def current(request: Request) -> Actor:
 Current = Annotated[Actor, Depends(current)]
 
 
-@router.post('/auth/login', response_model=LoginOut)
-async def login(data: Login, request: Request, response: Response,
-                x_csrf_protection: Annotated[str | None, Header()] = None) -> Mapping[str, object]:
+async def public_write(request: Request, x_csrf_protection: Annotated[str | None, Header()] = None) -> None:
     # A custom header forces cross-origin browsers to preflight; no CORS credentials allowed.
     if x_csrf_protection != '1':
         raise BusinessError('CSRF_INVALID')
@@ -97,6 +97,12 @@ async def login(data: Login, request: Request, response: Response,
     expected: str = request.app.state.public_origin
     if origin and origin.rstrip('/') != (expected or str(request.base_url).rstrip('/')):
         raise BusinessError('CSRF_INVALID')
+
+
+@router.post('/auth/login', response_model=LoginOut)
+async def login(data: Login, request: Request, response: Response,
+                x_csrf_protection: Annotated[str | None, Header()] = None) -> Mapping[str, object]:
+    await public_write(request, x_csrf_protection)
     result = await identities(request).login(data.user_id, data.password, data.tenant_id)
     old_token = request.cookies.get('rd_session')
     if old_token:
@@ -201,3 +207,12 @@ async def audits(request: Request, actor: Current, limit: Limit = 20, offset: Of
     return {'items': await refunds(request).audits(actor,
         {'user_id': user_id, 'order_no': order_no, 'request_id': request_id,
          'since': since, 'until': until}, limit, offset), 'limit': limit, 'offset': offset}
+
+
+@router.post('/auth/mcp-token', response_model=McpTokenOut)
+async def mcp_token(request: Request, actor: Current) -> Mapping[str, object]:
+    # This endpoint accepts no authority-bearing body or query parameters.
+    if await request.body() not in {b'', b'{}'} or request.query_params:
+        raise BusinessError('INVALID_INPUT')
+    service: McpAccessService = request.app.state.mcp_access
+    return await service.issue(request.cookies['rd_session'], request.headers.get('X-CSRF-Token'))

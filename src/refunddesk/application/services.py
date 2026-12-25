@@ -111,6 +111,7 @@ class RefundService:
         return True
 
     async def order(self, actor: Actor, number: str) -> OrderResult:
+        actor.require_reader()
         async with self.factory() as uow:
             row = required(await uow.repo.order(actor.tenant_id, number))
             active = await uow.repo.active(actor.tenant_id, number)
@@ -119,6 +120,7 @@ class RefundService:
             return {**row, 'refundable_amount_minor': 0 if blocked else row['amount_minor']}
 
     async def policy(self, actor: Actor, version: str | None = None) -> Policy:
+        actor.require_reader()
         async with self.factory() as uow:
             return required(await uow.repo.policy(actor.tenant_id, self.clock.now(), version))
 
@@ -129,6 +131,7 @@ class RefundService:
             raise BusinessError('POLICY_UNSUPPORTED')
 
     async def evaluate(self, actor: Actor, number: str) -> Evaluation:
+        actor.require_reader()
         async with self.factory() as uow:
             order = required(await uow.repo.order(actor.tenant_id, number))
             policy = required(await uow.repo.policy(actor.tenant_id, self.clock.now()))
@@ -160,9 +163,17 @@ class RefundService:
         return {'action': action, 'target': target, 'reason': reason,
                 'amount_minor': row['amount_minor'], 'currency': row['currency']}
 
+    async def current_role(self, repo: Repository, actor: Actor, role: str) -> None:
+        # Share the tenant lock with member revocation through this transaction.
+        await repo.lock_tenant(actor.tenant_id, shared=True)
+        identity = await repo.identity(actor.user_id, actor.tenant_id)
+        if not identity or role not in identity['roles']:
+            raise BusinessError('FORBIDDEN')
+
     async def confirm(self, actor: Actor, action: str, target: str, reason: str) -> ConfirmationResult:
         actor.require('support')
         async with self.factory() as uow:
+            await self.current_role(uow.repo, actor, 'support')
             snapshot = await self.snapshot(uow.repo, actor, action, target, reason)
             now = self.clock.now()
             confirmation_id = secrets.token_urlsafe(32)
@@ -190,6 +201,7 @@ class RefundService:
             raise BusinessError('IDEMPOTENCY_KEY_REQUIRED')
         fingerprint = payload_digest({'action': action, 'target': target, 'reason': reason})
         async with self.factory() as uow:
+            await self.current_role(uow.repo, actor, 'support')
             repo = uow.repo
             await repo.lock_key(json.dumps([actor.tenant_id, actor.user_id, action, key]))
             previous = await repo.idempotency(actor.tenant_id, actor.user_id, action, key)
@@ -244,6 +256,7 @@ class RefundService:
         if decision not in {'approve', 'reject'}:
             raise BusinessError('INVALID_DECISION')
         async with self.factory() as uow:
+            await self.current_role(uow.repo, actor, 'supervisor')
             repo = uow.repo
             row = required(await repo.request(actor.tenant_id, request_id))
             required(await repo.order(actor.tenant_id, row['order_no'], lock=True))
@@ -272,6 +285,7 @@ class RefundService:
             return result
 
     async def detail(self, actor: Actor, request_id: str, limit: int = 100, offset: int = 0) -> Detail:
+        actor.require_reader()
         async with self.factory() as uow:
             row = required(await uow.repo.request(actor.tenant_id, request_id))
             timeline = await uow.repo.audits(actor.tenant_id, {'request_id': request_id}, limit, offset)
@@ -282,6 +296,7 @@ class RefundService:
         if not key or len(key) > 128:
             raise BusinessError('IDEMPOTENCY_KEY_REQUIRED')
         async with self.factory() as uow:
+            await self.current_role(uow.repo, actor, 'supervisor')
             repo = uow.repo
             await repo.lock_key(json.dumps([actor.tenant_id, actor.user_id, 'reconcile', key]))
             previous = await repo.manual_key(actor.tenant_id, actor.user_id, key)
@@ -303,6 +318,7 @@ class RefundService:
     async def ship(self, actor: Actor, number: str) -> OrderResult:
         actor.require('supervisor')
         async with self.factory() as uow:
+            await self.current_role(uow.repo, actor, 'supervisor')
             order = required(await uow.repo.order(actor.tenant_id, number, lock=True))
             if order['paid_at'] is None or order['refund_state'] != 'none' or order['shipped_at']:
                 raise BusinessError('STATE_CONFLICT')
@@ -317,6 +333,7 @@ class RefundService:
             return await uow.repo.approvals(actor.tenant_id, self.clock.now(), limit, offset)
 
     async def audits(self, actor: Actor, filters: AuditFilters, limit: int, offset: int) -> list[Audit]:
+        actor.require_reader()
         async with self.factory() as uow:
             return await uow.repo.audits(actor.tenant_id, filters, limit, offset)
 
@@ -334,3 +351,10 @@ class RefundService:
                     count += 1
                 await uow.commit()
         return count
+
+
+def refund_next_action(state: str) -> str:
+    return {'pending': 'WAIT_APPROVAL', 'approved': 'WAIT_EXECUTION',
+        'executing': 'WAIT_RESULT', 'reconciling': 'WAIT_RECONCILIATION',
+        'manual': 'CONTACT_SUPERVISOR', 'succeeded': 'NONE',
+        'failed': 'CONTACT_SUPPORT', 'closed': 'NONE'}[state]

@@ -3,10 +3,11 @@ from uuid import uuid4
 
 from sqlalchemy import text
 
+from refunddesk.application.execution import ExecutionService
 from refunddesk.application.services import Actor, RefundService
 from refunddesk.db import open_engine
+from refunddesk.infrastructure.execution import SqlExecution as Executor
 from refunddesk.infrastructure.storage import SqlUnitOfWork
-from refunddesk.workers.execution import Executor
 
 
 async def approved(engine, clock):
@@ -137,13 +138,13 @@ def test_real_http_response_loss_and_worker_restart(environment, monkeypatch):
             try:
                 await approved(engine, clock)
                 worker = Executor(engine)
-                assert await worker.once()
+                assert await ExecutionService(worker).once()
                 async with engine.begin() as conn:
                     assert (await conn.execute(text('SELECT state FROM refund_requests'))).scalar() == 'reconciling'
                     key = (await conn.execute(text('SELECT payment_key FROM refund_operations'))).scalar()
                     await conn.execute(text("UPDATE jobs SET run_at=now()-interval '1 second'"))
                 restarted = Executor(engine)
-                assert await restarted.once()
+                assert await ExecutionService(restarted).once()
                 return key
             finally:
                 await engine.dispose()
