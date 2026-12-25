@@ -13,7 +13,7 @@
 | `src/refunddesk/agents/` | 模型编排、MCP 客户端、调用预算 | agents |
 | `src/refunddesk/entrypoints/` | 配置加载、依赖注入、进程启动 | 各层，仅用于装配 |
 | `migrations/` | 版本化数据结构升级 | 迁移运行上下文 |
-| `web/` | React/TS/Vite，服务端状态的展示和交互 | 通过已定义的 API 通信 |
+| [refunddesk-web](https://github.com/jacky-jiang/refunddesk-web) | React/TS/Vite，服务端状态的展示和交互 | 通过已定义的 API 通信 |
 
 ### 用例落位示例
 
